@@ -411,6 +411,45 @@ pub enum DataKey {
     LastLoanRequest(Address),
     /// A single entry in the TWAP ring buffer, indexed by slot position.
     TwapSlot(u32),
+    /// Cold protocol configuration grouped into a single persistent entry (#1626).
+    ProtocolConfig,
+}
+
+/// Cold protocol configuration moved out of instance storage (#1626).
+///
+/// These parameters are only read on administrative paths (oracle
+/// configuration, fee updates, pause management) and never on the hot paths
+/// `request_loan`, `repay_loan` or `health_factor`, so they live in a single
+/// persistent entry keyed by [`DataKey::ProtocolConfig`].
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ProtocolConfig {
+    /// Origination fee in basis points.
+    pub orig_fee_bps: u32,
+    /// Interest fee in basis points.
+    pub int_fee_bps: u32,
+    /// Close factor in basis points.
+    pub close_factor_bps: u32,
+    /// Liquidation bonus in basis points.
+    pub liq_bonus_bps: u32,
+    /// Maximum number of extensions per loan.
+    pub max_extensions: u32,
+    /// Minimum collateral amount.
+    pub min_collateral: i128,
+    /// Oracle price deviation tolerance in basis points.
+    pub dev_bps: u32,
+    /// Oracle price staleness threshold in seconds.
+    pub stale_thr: u64,
+    /// Minimum oracle response quorum.
+    pub min_quorum: u32,
+    /// TWAP window in seconds.
+    pub twap_window: u64,
+    /// TWAP ring buffer capacity.
+    pub twap_cap: u32,
+    /// Minimum TWAP observations required.
+    pub twap_min_obs: u32,
+    /// Pause duration in seconds.
+    pub pause_dur: u64,
 }
 
 // ── Contract ─────────────────────────────────────────────────────────────────
