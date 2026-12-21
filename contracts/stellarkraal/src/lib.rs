@@ -10,6 +10,7 @@
 //! - The contract can be paused (with optional auto-expiry) to halt new operations
 //!   while still allowing repayments.
 #![warn(missing_docs)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
 #![no_std]
 #[cfg(test)]
 mod tests;
@@ -813,7 +814,7 @@ impl StellarKraal {
     /// Read-only — no authentication required.
     pub fn get_liquidation_threshold(env: Env) -> Result<u32, Error> {
         Self::assert_initialized(&env)?;
-        Ok(env.storage().instance().get(&LIQ_THR).unwrap())
+        Self::get_required(&env, &LIQ_THR)
     }
 
     // ── set_liquidation_threshold ─────────────────────────────────────────
@@ -1137,14 +1138,14 @@ impl StellarKraal {
             total_collateral_value
         };
 
-        let ltv: u32 = env.storage().instance().get(&LTV).unwrap();
+        let ltv: u32 = Self::get_required(&env, &LTV)?;
         let max_loan = compute_ltv(effective_collateral_value, ltv).ok_or(Error::InvalidAmount)?;
 
         if amount > max_loan {
             return Err(Error::InsufficientCollateral);
         }
 
-        let orig_fee_bps: u32 = env.storage().instance().get(&ORIG_FEE).unwrap();
+        let orig_fee_bps: u32 = Self::get_required(&env, &ORIG_FEE)?;
         let fee = amount.checked_mul(orig_fee_bps as i128).ok_or(Error::InvalidAmount)? / 10_000;
         let disbursement = amount.checked_sub(fee).ok_or(Error::InvalidAmount)?;
 
@@ -1173,17 +1174,17 @@ impl StellarKraal {
                 .storage()
                 .persistent()
                 .get(&DataKey::Collateral(col_id))
-                .unwrap();
+                .ok_or(Error::CollateralNotFound)?;
             col.loan_id = loan_id;
             env.storage().persistent().set(&DataKey::Collateral(col_id), &col);
             env.storage().persistent().extend_ttl(&DataKey::Collateral(col_id), PERSISTENT_TTL_THRESHOLD, PERSISTENT_TTL_LEDGERS);
         }
 
-        let token_addr: Address = env.storage().instance().get(&TOKEN).unwrap();
+        let token_addr: Address = Self::get_required(&env, &TOKEN)?;
         let token_client = token::Client::new(&env, &token_addr);
 
         if fee > 0 {
-            let treasury: Address = env.storage().instance().get(&TREASURY).unwrap();
+            let treasury: Address = Self::get_required(&env, &TREASURY)?;
             token_client.transfer(&env.current_contract_address(), &treasury, &fee);
             env.events().publish((symbol_short!("FeeCol"), loan_id), (symbol_short!("originate"), fee));
         }
@@ -1277,12 +1278,12 @@ impl StellarKraal {
             .ok_or(Error::InvalidAmount)?
             / 10_000;
 
-        let token_addr: Address = env.storage().instance().get(&TOKEN).unwrap();
+        let token_addr: Address = Self::get_required(&env, &TOKEN)?;
         let token_client = token::Client::new(&env, &token_addr);
         token_client.transfer(&borrower, &env.current_contract_address(), &repay_amount);
 
         if interest_fee > 0 {
-            let treasury: Address = env.storage().instance().get(&TREASURY).unwrap();
+            let treasury: Address = Self::get_required(&env, &TREASURY)?;
             token_client.transfer(&env.current_contract_address(), &treasury, &interest_fee);
             env.events().publish((symbol_short!("FeeCol"), loan_id), (symbol_short!("interest"), interest_fee));
         }
@@ -2932,6 +2933,18 @@ impl StellarKraal {
         );
     }
 
+    /// Read a required instance-storage key, returning `Error::NotInitialized`
+    /// when the key is absent instead of panicking.
+    fn get_required<T>(env: &Env, key: &Symbol) -> Result<T, Error>
+    where
+        T: soroban_sdk::TryFromVal<Env, soroban_sdk::Val>,
+    {
+        env.storage()
+            .instance()
+            .get(key)
+            .ok_or(Error::NotInitialized)
+    }
+
     fn assert_initialized(env: &Env) -> Result<(), Error> {
         if !env.storage().instance().has(&ADMIN) {
             return Err(Error::NotInitialized);
@@ -2940,7 +2953,7 @@ impl StellarKraal {
     }
 
     fn assert_admin(env: &Env, caller: &Address) -> Result<(), Error> {
-        let admin: Address = env.storage().instance().get(&ADMIN).unwrap();
+        let admin: Address = Self::get_required(env, &ADMIN)?;
         if *caller != admin {
             return Err(Error::Unauthorized);
         }
