@@ -16,11 +16,12 @@ const labels: Record<TransactionProgressPhase, string> = {
   pending: 'Awaiting confirmation…',
   confirmed: 'Transaction confirmed',
   failed: 'Transaction failed',
+  timeout: 'Confirmation timed out — check the explorer for the latest status',
 };
 
 /** Shared lifecycle indicator for wallet transactions. */
 export default function TransactionProgress({ phase, hash, error, onDismiss }: Props) {
-  const terminal = phase === 'confirmed' || phase === 'failed';
+  const terminal = phase === 'confirmed' || phase === 'failed' || phase === 'timeout';
   const explorerUrl = hash
     ? `https://stellar.expert/explorer/testnet/tx/${encodeURIComponent(hash)}`
     : null;
