@@ -142,6 +142,11 @@ pub const DEFAULT_TWAP_CAP: u32 = 60;
 /// Default minimum number of observations required for TWAP enforcement (#488).
 pub const DEFAULT_TWAP_MIN_OBS: u32 = 2;
 
+/// Default TWAP averaging window, in **ledgers** (720 ledgers ≈ 1 hour at
+/// ~5 s per ledger).  Used by `initialize`, `get_twap_window` and
+/// `set_twap_window` so all three agree on the same default (#1624).
+pub const DEFAULT_TWAP_WINDOW: u64 = 720;
+
 // ── TTL management ───────────────────────────────────────────────────────────
 
 /// Minimum remaining TTL (in ledgers) below which a persistent entry is extended.
@@ -484,7 +489,7 @@ impl StellarKraal {
         env.storage().instance().set(&KINK, &8000u32);
         env.storage().instance().set(&TOTAL_BORROWED, &0i128);
         env.storage().instance().set(&TOTAL_LIQUIDITY, &0i128);
-        env.storage().instance().set(&TWAP_WINDOW, &3600u64);
+        env.storage().instance().set(&TWAP_WINDOW, &DEFAULT_TWAP_WINDOW);
         env.storage().instance().set(&LAST_PRICE, &0i128);
         env.storage().instance().set(&LAST_PRICE_TIME, &env.ledger().timestamp());
         env.storage().instance().set(&TWAP_PRICE, &0i128);
@@ -538,7 +543,7 @@ impl StellarKraal {
     ///
     /// A larger window provides stronger protection against flash-loan
     /// price manipulation at the cost of slower response to genuine market
-    /// moves.  The recommended default is **720 ledgers** (~1 hour).
+    /// moves.  The default is [`DEFAULT_TWAP_WINDOW`] (720 ledgers, ~1 hour).
     ///
     /// Passing `0` returns [`Error::InvalidAmount`].
     ///
@@ -554,7 +559,11 @@ impl StellarKraal {
             return Err(Error::InvalidAmount);
         }
 
-        let old_window: u64 = env.storage().instance().get(&TWAP_WINDOW).unwrap_or(720);
+        let old_window: u64 = env
+            .storage()
+            .instance()
+            .get(&TWAP_WINDOW)
+            .unwrap_or(DEFAULT_TWAP_WINDOW);
         env.storage().instance().set(&TWAP_WINDOW, &window_ledgers);
 
         env.events().publish(
@@ -566,8 +575,13 @@ impl StellarKraal {
 
     // ── get_twap_window ───────────────────────────────────────────────────
     /// Return the current TWAP window in ledgers.
+    ///
+    /// Falls back to [`DEFAULT_TWAP_WINDOW`] when unset.
     pub fn get_twap_window(env: Env) -> u64 {
-        env.storage().instance().get(&TWAP_WINDOW).unwrap_or(720)
+        env.storage()
+            .instance()
+            .get(&TWAP_WINDOW)
+            .unwrap_or(DEFAULT_TWAP_WINDOW)
     }
 
     // ── is_paused ─────────────────────────────────────────────────────────
