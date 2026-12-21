@@ -220,6 +220,8 @@ pub enum Error {
     InsufficientTwapData = 31,
     /// Requested amount exceeds per-collateral max LTV.
     ExceedsMaxLtv = 32,
+    /// Collateral is locked to an active loan and cannot be transferred.
+    CollateralLocked = 33,
 }
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -921,6 +923,65 @@ impl StellarKraal {
         env.events().publish(
             (symbol_short!("livestock"), Symbol::new(&env, "reappraised")),
             (id, old_value, new_value),
+        );
+
+        Ok(())
+    }
+
+    // ── transfer_collateral ───────────────────────────────────────────────
+    /// Transfer an unlocked collateral record to a new owner.
+    ///
+    /// # Authorization
+    /// Only the current owner may initiate the transfer, and the new owner
+    /// must authorise receipt of the collateral.
+    ///
+    /// # Errors
+    /// * [`Error::CollateralNotFound`] – no record exists for `collateral_id`.
+    /// * [`Error::Unauthorized`] – `caller` is not the current owner.
+    /// * [`Error::CollateralLocked`] – the collateral is locked to a loan.
+    ///
+    /// # Events
+    /// Emits a `collateral/transferred` event with the collateral ID, the
+    /// previous owner and the new owner.
+    pub fn transfer_collateral(
+        env: Env,
+        caller: Address,
+        collateral_id: u64,
+        new_owner: Address,
+    ) -> Result<(), Error> {
+        Self::assert_initialized(&env)?;
+        Self::assert_not_paused(&env)?;
+        caller.require_auth();
+
+        let mut collateral: CollateralRecord = env
+            .storage()
+            .persistent()
+            .get(&DataKey::Collateral(collateral_id))
+            .ok_or(Error::CollateralNotFound)?;
+
+        if collateral.owner != caller {
+            return Err(Error::Unauthorized);
+        }
+        if collateral.loan_id != 0 {
+            return Err(Error::CollateralLocked);
+        }
+
+        new_owner.require_auth();
+
+        let previous_owner = collateral.owner.clone();
+        collateral.owner = new_owner.clone();
+        env.storage()
+            .persistent()
+            .set(&DataKey::Collateral(collateral_id), &collateral);
+        env.storage().persistent().extend_ttl(
+            &DataKey::Collateral(collateral_id),
+            PERSISTENT_TTL_THRESHOLD,
+            PERSISTENT_TTL_LEDGERS,
+        );
+
+        env.events().publish(
+            (symbol_short!("collateral"), Symbol::new(&env, "transferred")),
+            (collateral_id, previous_owner, new_owner),
         );
 
         Ok(())
